@@ -92,7 +92,7 @@
     "type": "git",
     "url": "git+https://github.com/harbourlark/fastify-crypto-market-api.git"
   },
-  "homepage": "https://github.com/harbourlark/fastify-crypto-market-api#readme",
+  "homepage": "https://docs.siebly.com/",
   "bugs": {
     "url": "https://github.com/harbourlark/fastify-crypto-market-api/issues"
   }
