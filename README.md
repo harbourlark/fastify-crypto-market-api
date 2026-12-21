@@ -20,6 +20,7 @@ HTTP / WebSocket clients
 | Fastify v5 Server (src/server.ts)                             |
 |  - OpenAPI 3.1 (/openapi.json) + Swagger UI (/docs)           |
 |  - Strict input validation (src/validation.ts -> HTTP 400)    |
+|  - Order book imbalance, spread & funding analytics routes    |
 |  - Optional CORS (--cors / buildServer({ cors: true }))       |
 |  - Live Hyperliquid WebSocket (/ws/hyperliquid/mids)          |
 +---------------------------------------------------------------+
@@ -48,9 +49,10 @@ npm run build
 npm start -- --port 3000 --cors
 ```
 
-Or run the live mainnet zero-key smoke suite directly:
+Run the zero-network unit + Fastify `app.inject()` test suite or the 16-check live mainnet smoke suite:
 
 ```bash
+npm test
 npm run smoke
 ```
 
@@ -76,6 +78,7 @@ fastify-crypto-market-api [options]
 
 ```ts
 import { buildServer, comparePrices, fetchHyperliquidPerps } from 'fastify-crypto-market-api';
+import { summariseCrossExchangeSpread, rankHyperliquidFundingExtremes } from 'fastify-crypto-market-api/analytics';
 
 const app = await buildServer({ logger: true, cors: true });
 await app.listen({ port: 3000, host: '127.0.0.1' });
@@ -83,7 +86,9 @@ await app.listen({ port: 3000, host: '127.0.0.1' });
 // Or call the typed market-data helpers directly:
 const btc = await comparePrices('BTC', ['hyperliquid', 'binance', 'coinbase']);
 const perps = await fetchHyperliquidPerps(['BTC', 'ETH', 'SOL', 'HYPE']);
-console.log(btc.crossExchangeSpreadBps, perps.length);
+const summary = summariseCrossExchangeSpread(btc);
+const extremes = rankHyperliquidFundingExtremes(perps, 3);
+console.log(summary.arbitrageEdgeBps, extremes.highestPositive[0]?.coin);
 ```
 
 ## REST & WebSocket Endpoints
@@ -100,6 +105,9 @@ console.log(btc.crossExchangeSpreadBps, perps.length);
 | `GET` | `/api/hyperliquid/book/:coin` | `?depth=10` (1-50) | Hyperliquid perpetual L2 order book |
 | `GET` | `/api/hyperliquid/candles/:coin` | `?interval=1h&limit=24` | Hyperliquid OHLCV candles (1-500) |
 | `GET` | `/api/hyperliquid/account/:address` | 42-char `0x` EVM address | Read-only Hyperliquid clearinghouse margin summary and positions |
+| `GET` | `/api/analytics/imbalance/:exchange/:symbol` | `?depth=10` (1-50) | Order book USD depth imbalance, weighted mid-price, and pressure signal |
+| `GET` | `/api/analytics/spread/:symbol` | `?exchanges=hyperliquid,binance` | Cross-exchange spread summary, arbitrage edge (bps), and median deviations |
+| `GET` | `/api/analytics/hyperliquid/funding-extremes` | `?coins=...&limit=10` (1-50) | Highest positive and most negative Hyperliquid perpetual funding APR markets |
 | `WS` | `/ws/hyperliquid/mids` | `?coins=BTC,ETH,SOL,HYPE` | Live Hyperliquid `allMids` WebSocket price feed |
 
 Invalid exchange IDs, malformed symbols, out-of-range limits, unsupported candle intervals, and invalid EVM addresses return structured HTTP `400` JSON responses (`{ "error": "..." }`).

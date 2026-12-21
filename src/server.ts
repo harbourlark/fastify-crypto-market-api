@@ -7,6 +7,11 @@ import {
   type DefaultLogger,
   type WebsocketMessageEvent,
 } from '@siebly/hyperliquid-api';
+import {
+  computeOrderBookImbalance,
+  rankHyperliquidFundingExtremes,
+  summariseCrossExchangeSpread,
+} from './analytics.js';
 import { publicClientCacheSize } from './clients.js';
 import {
   EXCHANGE_INFOS,
@@ -74,7 +79,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         title: 'Fastify Crypto Market API',
         description:
           'Typed Fastify v5 REST, OpenAPI 3.1, and WebSocket market data API for Hyperliquid perpetuals and 10 crypto exchanges.',
-        version: '0.1.1',
+        version: '0.2.0',
       },
       tags: [
         { name: 'System', description: 'Health and supported exchange catalogue' },
@@ -82,6 +87,10 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         {
           name: 'Hyperliquid',
           description: 'Hyperliquid perpetuals funding, order books, candles, accounts, and live streams',
+        },
+        {
+          name: 'Analytics',
+          description: 'Order book imbalance, cross-exchange spread analytics, and Hyperliquid funding extremes',
         },
       ],
     },
@@ -338,6 +347,103 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     async (request) => {
       const address = validateEvmAddress(request.params.address);
       return fetchHyperliquidAccount(address);
+    },
+  );
+
+  app.get<{
+    Params: { exchange: string; symbol: string };
+    Querystring: { depth?: number };
+  }>(
+    '/api/analytics/imbalance/:exchange/:symbol',
+    {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Compute top-of-book USD depth imbalance, weighted mid-price, and pressure signal',
+        params: {
+          type: 'object',
+          required: ['exchange', 'symbol'],
+          properties: {
+            exchange: { type: 'string', enum: [...ALL_EXCHANGES] },
+            symbol: { type: 'string' },
+          },
+        },
+        querystring: {
+          type: 'object',
+          properties: {
+            depth: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const exchange = validateExchangeId(request.params.exchange);
+      const symbol = validateSymbol(request.params.symbol);
+      const depth = validateIntegerRange(request.query.depth ?? 10, 1, 50, 'depth');
+      const book = await fetchOrderBook(exchange, symbol, depth);
+      return computeOrderBookImbalance(book, depth);
+    },
+  );
+
+  app.get<{
+    Params: { symbol: string };
+    Querystring: { exchanges?: string };
+  }>(
+    '/api/analytics/spread/:symbol',
+    {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Summarise cross-exchange spread, arbitrage edge (bps), median mid-price, and venue deviations',
+        params: {
+          type: 'object',
+          required: ['symbol'],
+          properties: {
+            symbol: { type: 'string', description: 'Base asset symbol, e.g. BTC, ETH, SOL, HYPE' },
+          },
+        },
+        querystring: {
+          type: 'object',
+          properties: {
+            exchanges: {
+              type: 'string',
+              description: 'Optional comma-separated exchange IDs (defaults to all 10)',
+            },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const symbol = validateSymbol(request.params.symbol);
+      const exchanges = parseStrictExchanges(request.query.exchanges);
+      const comparison = await comparePrices(symbol, exchanges);
+      return summariseCrossExchangeSpread(comparison);
+    },
+  );
+
+  app.get<{
+    Querystring: { coins?: string; limit?: number };
+  }>(
+    '/api/analytics/hyperliquid/funding-extremes',
+    {
+      schema: {
+        tags: ['Analytics'],
+        summary: 'Rank highest positive and most negative Hyperliquid perpetual funding APR markets',
+        querystring: {
+          type: 'object',
+          properties: {
+            coins: {
+              type: 'string',
+              description: 'Optional comma-separated coin filter (omit to rank across all Hyperliquid perps)',
+            },
+            limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const coins = parseStrictCoins(request.query.coins);
+      const limit = validateIntegerRange(request.query.limit ?? 10, 1, 50, 'limit');
+      const perps = await fetchHyperliquidPerps(coins);
+      return rankHyperliquidFundingExtremes(perps, limit);
     },
   );
 

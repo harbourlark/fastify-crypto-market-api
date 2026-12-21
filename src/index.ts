@@ -1,5 +1,14 @@
 export { buildServer, type BuildServerOptions } from './server.js';
 export {
+  computeOrderBookImbalance,
+  rankHyperliquidFundingExtremes,
+  summariseCrossExchangeSpread,
+  type CrossExchangeSpreadSummary,
+  type ExchangeDeviation,
+  type FundingExtremes,
+  type OrderBookImbalance,
+} from './analytics.js';
+export {
   clearClientCache,
   getHyperliquidClient,
   getPublicClient,

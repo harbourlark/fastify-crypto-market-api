@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 (2026-12-21)
+
+- Added pure zero-network market analytics module (`src/analytics.ts`, subpath export `fastify-crypto-market-api/analytics`):
+  - `computeOrderBookImbalance` (top-N bid/ask USD depth, imbalance ratio, weighted mid-price, pressure signal)
+  - `summariseCrossExchangeSpread` (cheapest ask, richest bid, arbitrage edge in bps, median mid-price, per-venue deviation bps)
+  - `rankHyperliquidFundingExtremes` (highest positive and most negative annualised funding APR perpetuals, mean/median APR, total open interest)
+- Added three typed Fastify v5 OpenAPI 3.1 analytics routes under the `Analytics` Swagger tag:
+  - `GET /api/analytics/imbalance/:exchange/:symbol?depth=10`
+  - `GET /api/analytics/spread/:symbol?exchanges=...`
+  - `GET /api/analytics/hyperliquid/funding-extremes?coins=...&limit=10`
+- Added zero-network `node:test` unit and Fastify `app.inject()` integration suite (`npm test`), wired into `prepublishOnly` and GitHub Actions CI (Node 20 and 22).
+- Expanded live mainnet smoke verification from 13 to 16 checks across all 10 active Siebly SDKs.
+
 All notable changes to `fastify-crypto-market-api` are documented in this file.
 
 ## [0.1.1] - 2026-12-21
