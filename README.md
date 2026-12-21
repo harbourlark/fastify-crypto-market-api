@@ -1,90 +1,148 @@
 # fastify-crypto-market-api
 
-Typed Fastify v5 REST, OpenAPI 3.1 (Swagger UI), and live WebSocket market data API for Hyperliquid perpetuals and 10 crypto exchanges in strict TypeScript. No API keys are needed to run or query public market data.
+[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6.svg)](https://www.typescriptlang.org/)
+[![Fastify v5](https://img.shields.io/badge/Fastify-v5-000000.svg)](https://fastify.dev/)
+[![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-6BA539.svg)](https://spec.openapis.org/oas/v3.1.0)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-## Features
+Typed Fastify v5 REST, OpenAPI 3.1 (Swagger UI), and live WebSocket market-data server for Hyperliquid perpetuals and 10 crypto exchanges in strict TypeScript. Works out of the box against live mainnet market data with zero API keys.
 
-- **Fastify v5 + OpenAPI 3.1**: Typed JSON Schema routes with automatic `/openapi.json` spec and interactive Swagger UI at `/docs`.
-- **Hyperliquid flagship routes**: Perpetual funding rates & open interest, L2 order books, OHLCV candles, read-only clearinghouse account/vault positions, and a live `/ws/hyperliquid/mids` WebSocket stream backed by [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api).
-- **Cross-exchange price & order book aggregation**: Compare live bid/ask/mid prices, spreads, and normalised L2 depth across all 10 supported exchanges in parallel.
-- **Zero hardcoded exchange URLs**: All transport, request formatting, and WebSocket framing are handled directly by the underlying [Siebly](https://siebly.io) TypeScript SDKs.
+Built on the [Siebly](https://siebly.io) TypeScript SDK suite ([siebly.com](https://siebly.com) | [docs.siebly.com](https://docs.siebly.com/) | [Hyperliquid SDK docs](https://docs.siebly.com/hyperliquid/)), so every REST request and WebSocket subscription uses typed exchange SDK clients with zero hardcoded exchange URLs.
 
-## Supported Exchanges (10)
+## Architecture
 
-| Exchange | ID | SDK Package | Docs |
-| --- | --- | --- | --- |
-| Hyperliquid | `hyperliquid` | [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) | [Hyperliquid Docs](https://docs.siebly.com/hyperliquid/) |
-| Binance | `binance` | [`binance`](https://github.com/sieblyio/binance) | [Siebly Docs](https://docs.siebly.com/) |
-| Bybit | `bybit` | [`bybit-api`](https://github.com/sieblyio/bybit-api) | [Siebly Docs](https://docs.siebly.com/) |
-| OKX | `okx` | [`okx-api`](https://github.com/sieblyio/okx-api) | [Siebly Docs](https://docs.siebly.com/) |
-| Bitget | `bitget` | [`bitget-api`](https://github.com/sieblyio/bitget-api) | [Siebly Docs](https://docs.siebly.com/) |
-| KuCoin | `kucoin` | [`kucoin-api`](https://github.com/sieblyio/kucoin-api) | [Siebly Docs](https://docs.siebly.com/) |
-| Gate.io | `gateio` | [`gateio-api`](https://github.com/sieblyio/gateio-api) | [Siebly Docs](https://docs.siebly.com/) |
-| Coinbase | `coinbase` | [`coinbase-api`](https://github.com/sieblyio/coinbase-api) | [Siebly Docs](https://docs.siebly.com/) |
-| Kraken | `kraken` | [`@siebly/kraken-api`](https://github.com/sieblyio/kraken-api) | [Siebly Docs](https://docs.siebly.com/) |
-| HTX | `htx` | [`@siebly/htx-api`](https://github.com/sieblyio/htx-api) | [Siebly Docs](https://docs.siebly.com/) |
+```text
+HTTP / WebSocket clients
+        |
+        v
++---------------------------------------------------------------+
+| Fastify v5 Server (src/server.ts)                             |
+|  - OpenAPI 3.1 (/openapi.json) + Swagger UI (/docs)           |
+|  - Strict input validation (src/validation.ts -> HTTP 400)    |
+|  - Optional CORS (--cors / buildServer({ cors: true }))       |
+|  - Live Hyperliquid WebSocket (/ws/hyperliquid/mids)          |
++---------------------------------------------------------------+
+        |
+        v
++---------------------------------------------------------------+
+| Lazy Per-Exchange Client Cache (src/clients.ts)               |
+|  - Reuses one public Siebly SDK client per exchange           |
+|  - Exposes warm cache count via GET /health                   |
++---------------------------------------------------------------+
+        |
+        v
+  10 Active Siebly TypeScript SDKs (live mainnet, zero keys)
+  @siebly/hyperliquid-api, binance, bybit-api, okx-api,
+  bitget-api, kucoin-api, gateio-api, coinbase-api,
+  @siebly/kraken-api, @siebly/htx-api
+```
 
-For the full SDK catalogue and guides, see [siebly.com](https://siebly.com), [siebly.io](https://siebly.io), and [docs.siebly.com](https://docs.siebly.com/).
-
-## Quick Start
+## Quickstart
 
 ```bash
 git clone https://github.com/harbourlark/fastify-crypto-market-api.git
 cd fastify-crypto-market-api
 npm install
 npm run build
-npm start
+npm start -- --port 3000 --cors
 ```
 
-By default the server listens on `http://127.0.0.1:3000` (override with `PORT` and `HOST`).
-
-- Swagger UI: `http://127.0.0.1:3000/docs`
-- OpenAPI 3.1 JSON: `http://127.0.0.1:3000/openapi.json`
-
-## Live Mainnet Smoke Test
-
-Run all 9 live HTTP and WebSocket checks against mainnet (no API keys required):
+Or run the live mainnet zero-key smoke suite directly:
 
 ```bash
 npm run smoke
 ```
 
-## Endpoints
+Once running, open:
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/health` | Service status and exchange count |
-| `GET` | `/docs` | Interactive Swagger UI |
-| `GET` | `/openapi.json` | OpenAPI 3.1 specification |
-| `GET` | `/api/exchanges` | List all 10 supported exchanges and SDK packages |
-| `GET` | `/api/prices/:symbol?exchanges=...` | Compare bid/ask/mid prices and cross-exchange spread |
-| `GET` | `/api/orderbook/:exchange/:symbol?depth=10` | Normalised L2 order book for any of the 10 exchanges |
-| `GET` | `/api/hyperliquid/funding?coins=BTC,ETH,SOL,HYPE` | Hyperliquid perp funding rates, APR, mark price, and open interest |
-| `GET` | `/api/hyperliquid/book/:coin?depth=10` | Hyperliquid L2 perpetual order book |
-| `GET` | `/api/hyperliquid/candles/:coin?interval=1h&limit=24` | Hyperliquid OHLCV candles |
-| `GET` | `/api/hyperliquid/account/:address` | Read-only Hyperliquid clearinghouse summary and open positions |
-| `WS` | `/ws/hyperliquid/mids?coins=BTC,ETH,SOL,HYPE` | Live Hyperliquid `allMids` price stream |
+- Swagger UI: `http://127.0.0.1:3000/docs`
+- OpenAPI 3.1 JSON: `http://127.0.0.1:3000/openapi.json`
+- Health check: `http://127.0.0.1:3000/health`
 
-## Example Requests
+## CLI Options
 
-```bash
-# Compare BTC across all 10 exchanges
-curl -s http://127.0.0.1:3000/api/prices/BTC | jq
+```text
+fastify-crypto-market-api [options]
 
-# Hyperliquid perp funding rates & open interest
-curl -s "http://127.0.0.1:3000/api/hyperliquid/funding?coins=BTC,ETH,SOL,HYPE" | jq
-
-# Normalised Kraken ETH order book (top 5 levels)
-curl -s "http://127.0.0.1:3000/api/orderbook/kraken/ETH?depth=5" | jq
+  --port <number>   Port to listen on (default: PORT env or 3000)
+  --host <address>  Host interface to bind (default: HOST env or 127.0.0.1)
+  --cors            Enable permissive CORS headers (GET, OPTIONS)
+  -v, --version     Show package version
+  -h, --help        Show help message
 ```
 
-## Extending with Authenticated Routes
+## Programmatic Usage
 
-This starter only exposes public market data and read-only account endpoints, so no API keys are required. If you extend it with authenticated exchange endpoints:
+```ts
+import { buildServer, comparePrices, fetchHyperliquidPerps } from 'fastify-crypto-market-api';
 
-- Always lock exchange API keys to strict IP whitelists.
-- Grant only the minimum permissions needed for your required capabilities (never enable withdrawal permissions on trading or data keys).
-- On Hyperliquid, use a dedicated API/agent wallet with scoped permissions rather than your primary wallet key.
+const app = await buildServer({ logger: true, cors: true });
+await app.listen({ port: 3000, host: '127.0.0.1' });
+
+// Or call the typed market-data helpers directly:
+const btc = await comparePrices('BTC', ['hyperliquid', 'binance', 'coinbase']);
+const perps = await fetchHyperliquidPerps(['BTC', 'ETH', 'SOL', 'HYPE']);
+console.log(btc.crossExchangeSpreadBps, perps.length);
+```
+
+## REST & WebSocket Endpoints
+
+| Method | Path | Query / Params | Description |
+| --- | --- | --- | --- |
+| `GET` | `/health` | none | Health check, exchange count, and warm `cachedClients` count |
+| `GET` | `/openapi.json` | none | Generated OpenAPI 3.1 JSON specification |
+| `GET` | `/docs` | none | Interactive Swagger UI |
+| `GET` | `/api/exchanges` | none | List all 10 supported exchanges and their Siebly SDK packages |
+| `GET` | `/api/prices/:symbol` | `?exchanges=hyperliquid,binance` | Live bid/ask/mid comparison and cross-exchange spread (bps) |
+| `GET` | `/api/orderbook/:exchange/:symbol` | `?depth=10` (1-50) | Normalised L2 order book depth, spread, and USD top-of-book depth |
+| `GET` | `/api/hyperliquid/funding` | `?coins=BTC,ETH,SOL,HYPE&limit=20` | Hyperliquid perpetual funding rates, annualised APR, mark price, OI |
+| `GET` | `/api/hyperliquid/book/:coin` | `?depth=10` (1-50) | Hyperliquid perpetual L2 order book |
+| `GET` | `/api/hyperliquid/candles/:coin` | `?interval=1h&limit=24` | Hyperliquid OHLCV candles (1-500) |
+| `GET` | `/api/hyperliquid/account/:address` | 42-char `0x` EVM address | Read-only Hyperliquid clearinghouse margin summary and positions |
+| `WS` | `/ws/hyperliquid/mids` | `?coins=BTC,ETH,SOL,HYPE` | Live Hyperliquid `allMids` WebSocket price feed |
+
+Invalid exchange IDs, malformed symbols, out-of-range limits, unsupported candle intervals, and invalid EVM addresses return structured HTTP `400` JSON responses (`{ "error": "..." }`).
+
+## Supported Exchanges (All 10 Active Siebly SDKs)
+
+| Exchange | ID | SDK Package | GitHub | Docs |
+| --- | --- | --- | --- | --- |
+| Hyperliquid | `hyperliquid` | [`@siebly/hyperliquid-api`](https://www.npmjs.com/package/@siebly/hyperliquid-api) | [sieblyio/hyperliquid-api](https://github.com/sieblyio/hyperliquid-api) | [Hyperliquid Docs](https://docs.siebly.com/hyperliquid/) |
+| Binance | `binance` | [`binance`](https://www.npmjs.com/package/binance) | [sieblyio/binance](https://github.com/sieblyio/binance) | [Siebly Docs](https://docs.siebly.com/) |
+| Bybit | `bybit` | [`bybit-api`](https://www.npmjs.com/package/bybit-api) | [sieblyio/bybit-api](https://github.com/sieblyio/bybit-api) | [Siebly Docs](https://docs.siebly.com/) |
+| OKX | `okx` | [`okx-api`](https://www.npmjs.com/package/okx-api) | [sieblyio/okx-api](https://github.com/sieblyio/okx-api) | [Siebly Docs](https://docs.siebly.com/) |
+| Bitget | `bitget` | [`bitget-api`](https://www.npmjs.com/package/bitget-api) | [sieblyio/bitget-api](https://github.com/sieblyio/bitget-api) | [Siebly Docs](https://docs.siebly.com/) |
+| KuCoin | `kucoin` | [`kucoin-api`](https://www.npmjs.com/package/kucoin-api) | [sieblyio/kucoin-api](https://github.com/sieblyio/kucoin-api) | [Siebly Docs](https://docs.siebly.com/) |
+| Gate.io | `gateio` | [`gateio-api`](https://www.npmjs.com/package/gateio-api) | [sieblyio/gateio-api](https://github.com/sieblyio/gateio-api) | [Siebly Docs](https://docs.siebly.com/) |
+| Coinbase | `coinbase` | [`coinbase-api`](https://www.npmjs.com/package/coinbase-api) | [sieblyio/coinbase-api](https://github.com/sieblyio/coinbase-api) | [Siebly Docs](https://docs.siebly.com/) |
+| Kraken | `kraken` | [`@siebly/kraken-api`](https://www.npmjs.com/package/@siebly/kraken-api) | [sieblyio/kraken-api](https://github.com/sieblyio/kraken-api) | [Siebly Docs](https://docs.siebly.com/) |
+| HTX | `htx` | [`@siebly/htx-api`](https://www.npmjs.com/package/@siebly/htx-api) | [sieblyio/htx-api](https://github.com/sieblyio/htx-api) | [Siebly Docs](https://docs.siebly.com/) |
+
+## Security & API Key Hygiene
+
+All built-in routes are strictly read-only and require zero API keys. If you extend this server with authenticated exchange endpoints:
+
+- Enforce **strict IP whitelists** on every exchange API key.
+- Grant **only the minimum permissions** needed for your use case (never enable withdrawal permissions on trading or market-data keys).
+- For Hyperliquid, use a dedicated **Hyperliquid API wallet** authorised for trading only, never your main wallet private key.
+- Keep secrets in environment variables or a secret manager, never committed to source control.
+
+See [SECURITY.md](./SECURITY.md) for vulnerability reporting and hardening guidance.
+
+## Troubleshooting
+
+- **One exchange times out during `/api/prices/:symbol`**: `comparePrices` uses `Promise.allSettled` with a 10-second per-exchange timeout, so healthy exchanges still return in `tickers` while any failing venue is listed in `errors`.
+- **Empty WebSocket updates on `/ws/hyperliquid/mids`**: Check that your `coins` query uses valid Hyperliquid perpetual coin symbols (for example `BTC,ETH,SOL,HYPE`). Invalid symbols close the socket with code `1008`.
+- **Need to reset cached SDK clients in tests**: Import and call `clearClientCache()` from `fastify-crypto-market-api`.
+
+## Related Projects
+
+- [hyperliquid-api-mcp](https://github.com/harbourlark/hyperliquid-api-mcp) - MCP server for Hyperliquid perpetuals and spot markets
+- [crypto-exchange-mcp-server](https://github.com/harbourlark/crypto-exchange-mcp-server) - Multi-exchange MCP server across all 10 Siebly SDKs
+- [hono-crypto-market-api](https://github.com/harbourlark/hono-crypto-market-api) - Edge-ready Hono REST & SSE market-data API
+- [nestjs-crypto-exchange](https://github.com/harbourlark/nestjs-crypto-exchange) - NestJS 11 DI module for Hyperliquid and 10 exchanges
+- [nextjs-crypto-dashboard](https://github.com/harbourlark/nextjs-crypto-dashboard) - Next.js 15 App Router live market dashboard
 
 ## Licence
 

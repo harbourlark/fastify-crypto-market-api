@@ -7,6 +7,7 @@ import {
   type DefaultLogger,
   type WebsocketMessageEvent,
 } from '@siebly/hyperliquid-api';
+import { publicClientCacheSize } from './clients.js';
 import {
   EXCHANGE_INFOS,
   comparePrices,
@@ -14,15 +15,22 @@ import {
   fetchHyperliquidCandles,
   fetchHyperliquidPerps,
   fetchOrderBook,
-  isCandleInterval,
-  isExchangeId,
-  normalizeBase,
-  parseExchangeList,
 } from './exchanges.js';
 import { ALL_EXCHANGES, VALID_CANDLE_INTERVALS, type MidPriceUpdate } from './types.js';
+import {
+  ValidationError,
+  parseStrictCoins,
+  parseStrictExchanges,
+  validateCandleInterval,
+  validateEvmAddress,
+  validateExchangeId,
+  validateIntegerRange,
+  validateSymbol,
+} from './validation.js';
 
 export interface BuildServerOptions {
   logger?: boolean;
+  cors?: boolean;
 }
 
 const quietWsLogger: DefaultLogger = {
@@ -36,6 +44,29 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     logger: options.logger ?? false,
   });
 
+  if (options.cors) {
+    app.addHook('onRequest', async (request, reply) => {
+      reply.header('Access-Control-Allow-Origin', '*');
+      reply.header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      reply.header('Access-Control-Allow-Headers', 'Content-Type');
+      if (request.method === 'OPTIONS') {
+        return reply.code(204).send();
+      }
+    });
+  }
+
+  app.setErrorHandler((err, _request, reply) => {
+    if (err instanceof ValidationError) {
+      return reply.code(400).send({ error: err.message });
+    }
+    const statusCode =
+      typeof (err as { statusCode?: unknown }).statusCode === 'number'
+        ? (err as { statusCode: number }).statusCode
+        : 500;
+    const message = err instanceof Error ? err.message : String(err);
+    return reply.code(statusCode).send({ error: message });
+  });
+
   await app.register(swagger, {
     openapi: {
       openapi: '3.1.0',
@@ -43,12 +74,15 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         title: 'Fastify Crypto Market API',
         description:
           'Typed Fastify v5 REST, OpenAPI 3.1, and WebSocket market data API for Hyperliquid perpetuals and 10 crypto exchanges.',
-        version: '0.1.0',
+        version: '0.1.1',
       },
       tags: [
         { name: 'System', description: 'Health and supported exchange catalogue' },
         { name: 'Cross-Exchange', description: 'Multi-exchange price comparison and L2 order books' },
-        { name: 'Hyperliquid', description: 'Hyperliquid perpetuals funding, order books, candles, accounts, and live streams' },
+        {
+          name: 'Hyperliquid',
+          description: 'Hyperliquid perpetuals funding, order books, candles, accounts, and live streams',
+        },
       ],
     },
   });
@@ -68,13 +102,14 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     {
       schema: {
         tags: ['System'],
-        summary: 'Service health check',
+        summary: 'Service health check and warm Siebly SDK client cache count',
         response: {
           200: {
             type: 'object',
             properties: {
               status: { type: 'string' },
               exchanges: { type: 'integer' },
+              cachedClients: { type: 'integer' },
               timestamp: { type: 'string' },
             },
           },
@@ -84,6 +119,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     async () => ({
       status: 'ok',
       exchanges: ALL_EXCHANGES.length,
+      cachedClients: publicClientCacheSize(),
       timestamp: new Date().toISOString(),
     }),
   );
@@ -103,7 +139,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     {
       schema: {
         tags: ['System'],
-        summary: 'List all 10 supported exchanges and their SDK packages',
+        summary: 'List all 10 supported exchanges and their Siebly SDK packages',
       },
     },
     async () => ({
@@ -125,7 +161,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
           type: 'object',
           required: ['symbol'],
           properties: {
-            symbol: { type: 'string', description: 'Base asset symbol, e.g. BTC, ETH, SOL' },
+            symbol: { type: 'string', description: 'Base asset symbol, e.g. BTC, ETH, SOL, HYPE' },
           },
         },
         querystring: {
@@ -140,8 +176,9 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
       },
     },
     async (request) => {
-      const exchanges = parseExchangeList(request.query.exchanges);
-      return comparePrices(request.params.symbol, exchanges);
+      const symbol = validateSymbol(request.params.symbol);
+      const exchanges = parseStrictExchanges(request.query.exchanges);
+      return comparePrices(symbol, exchanges);
     },
   );
 
@@ -170,12 +207,11 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         },
       },
     },
-    async (request, reply) => {
-      const exchange = request.params.exchange.toLowerCase();
-      if (!isExchangeId(exchange)) {
-        return reply.code(400).send({ error: `Unsupported exchange: ${exchange}` });
-      }
-      return fetchOrderBook(exchange, request.params.symbol, request.query.depth ?? 10);
+    async (request) => {
+      const exchange = validateExchangeId(request.params.exchange);
+      const symbol = validateSymbol(request.params.symbol);
+      const depth = validateIntegerRange(request.query.depth ?? 10, 1, 50, 'depth');
+      return fetchOrderBook(exchange, symbol, depth);
     },
   );
 
@@ -192,7 +228,8 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
           properties: {
             coins: {
               type: 'string',
-              description: 'Comma-separated coin names (e.g. BTC,ETH,SOL,HYPE). Omit for top perps by open interest.',
+              description:
+                'Comma-separated coin names (e.g. BTC,ETH,SOL,HYPE). Omit for top perps by open interest.',
             },
             limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
           },
@@ -200,11 +237,9 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
       },
     },
     async (request) => {
-      const coins = request.query.coins
-        ? request.query.coins.split(',').map((c) => c.trim()).filter(Boolean)
-        : [];
+      const coins = parseStrictCoins(request.query.coins);
+      const limit = validateIntegerRange(request.query.limit ?? 20, 1, 200, 'limit');
       const perps = await fetchHyperliquidPerps(coins);
-      const limit = request.query.limit ?? 20;
       return {
         count: Math.min(perps.length, limit),
         perps: perps.slice(0, limit),
@@ -237,7 +272,11 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         },
       },
     },
-    async (request) => fetchOrderBook('hyperliquid', request.params.coin, request.query.depth ?? 10),
+    async (request) => {
+      const coin = validateSymbol(request.params.coin, 'coin');
+      const depth = validateIntegerRange(request.query.depth ?? 10, 1, 50, 'depth');
+      return fetchOrderBook('hyperliquid', coin, depth);
+    },
   );
 
   app.get<{
@@ -265,18 +304,13 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         },
       },
     },
-    async (request, reply) => {
-      const interval = request.query.interval ?? '1h';
-      if (!isCandleInterval(interval)) {
-        return reply.code(400).send({ error: `Unsupported interval: ${interval}` });
-      }
-      const candles = await fetchHyperliquidCandles(
-        request.params.coin,
-        interval,
-        request.query.limit ?? 24,
-      );
+    async (request) => {
+      const coin = validateSymbol(request.params.coin, 'coin');
+      const interval = validateCandleInterval(request.query.interval ?? '1h');
+      const limit = validateIntegerRange(request.query.limit ?? 24, 1, 500, 'limit');
+      const candles = await fetchHyperliquidCandles(coin, interval, limit);
       return {
-        coin: normalizeBase(request.params.coin),
+        coin,
         interval,
         count: candles.length,
         candles,
@@ -301,7 +335,10 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         },
       },
     },
-    async (request) => fetchHyperliquidAccount(request.params.address),
+    async (request) => {
+      const address = validateEvmAddress(request.params.address);
+      return fetchHyperliquidAccount(address);
+    },
   );
 
   app.get<{
@@ -310,12 +347,18 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     '/ws/hyperliquid/mids',
     { websocket: true },
     (socket, request) => {
-      const coins = request.query.coins
-        ? request.query.coins
-            .split(',')
-            .map((c) => normalizeBase(c))
-            .filter(Boolean)
-        : ['BTC', 'ETH', 'SOL', 'HYPE'];
+      let coins: string[];
+      try {
+        const parsed = parseStrictCoins(request.query.coins);
+        coins = parsed.length > 0 ? parsed : ['BTC', 'ETH', 'SOL', 'HYPE'];
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (socket.readyState === 1) {
+          socket.send(JSON.stringify({ channel: 'error', message }));
+        }
+        socket.close(1008, 'Invalid coins parameter');
+        return;
+      }
 
       const wsClient = new WebsocketClient({ connectionTimeout: 10_000 }, quietWsLogger);
       let closed = false;

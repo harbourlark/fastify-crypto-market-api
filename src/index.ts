@@ -1,5 +1,12 @@
 export { buildServer, type BuildServerOptions } from './server.js';
 export {
+  clearClientCache,
+  getHyperliquidClient,
+  getPublicClient,
+  publicClientCacheSize,
+  type PublicClientMap,
+} from './clients.js';
+export {
   EXCHANGE_INFOS,
   comparePrices,
   fetchHyperliquidAccount,
@@ -11,6 +18,17 @@ export {
   normalizeBase,
   parseExchangeList,
 } from './exchanges.js';
+export {
+  ValidationError,
+  dedupeExchanges,
+  parseStrictCoins,
+  parseStrictExchanges,
+  validateCandleInterval,
+  validateEvmAddress,
+  validateExchangeId,
+  validateIntegerRange,
+  validateSymbol,
+} from './validation.js';
 export {
   ALL_EXCHANGES,
   VALID_CANDLE_INTERVALS,
