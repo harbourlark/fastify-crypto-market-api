@@ -1,5 +1,6 @@
 # fastify-crypto-market-api
 
+[![npm](https://img.shields.io/npm/v/fastify-crypto-market-api.svg)](https://www.npmjs.com/package/fastify-crypto-market-api)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6.svg)](https://www.typescriptlang.org/)
 [![Fastify v5](https://img.shields.io/badge/Fastify-v5-000000.svg)](https://fastify.dev/)
